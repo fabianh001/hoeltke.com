@@ -1,9 +1,6 @@
 import MarkdownIt from 'markdown-it';
 
-// h2 sections: up to four full stories plus the "Quick hits" section.
 export const NEWSLETTER_MAX_STORIES = 5;
-export const NEWSLETTER_MAX_FULL_STORIES = 4;
-export const NEWSLETTER_MAX_QUICK_HITS = 4;
 // No single category (e.g. a wave of model releases) may take more full slots.
 export const NEWSLETTER_MAX_PER_CATEGORY = 2;
 export const NEWSLETTER_MAX_WORDS = 800;

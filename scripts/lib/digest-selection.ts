@@ -1,10 +1,6 @@
 import { z } from 'zod';
 import type { RankedCandidate } from './digest-traction.js';
-import {
-  NEWSLETTER_MAX_FULL_STORIES,
-  NEWSLETTER_MAX_PER_CATEGORY,
-  NEWSLETTER_MAX_QUICK_HITS,
-} from '../../src/lib/newsletter-guidelines.js';
+import { NEWSLETTER_MAX_PER_CATEGORY, NEWSLETTER_MAX_STORIES } from '../../src/lib/newsletter-guidelines.js';
 
 export const CATEGORIES = ['release', 'research', 'agents', 'infra', 'policy', 'business', 'security', 'culture'] as const;
 export type Category = typeof CATEGORIES[number];
@@ -17,8 +13,8 @@ export const ClassificationSchema = z.object({
     reason: z.string(),
     // What kind of development this is; drives the per-category cap.
     category: z.enum(CATEGORIES),
-    // "brief": the evidence supports one factual line (e.g. a model name with no
-    // pricing, benchmarks or details). Briefs become quick hits, never full stories.
+    // "brief": the evidence supports little more than a name (e.g. a model with no
+    // pricing, benchmarks or details). Briefs only run when nothing else qualifies.
     substance: z.enum(['full', 'brief']),
   })),
 });
@@ -36,22 +32,19 @@ export interface Development {
 }
 
 export interface SelectionLimits {
-  maxFull: number;
-  maxQuickHits: number;
+  maxStories: number;
   maxPerCategory: number;
 }
 
 const DEFAULT_LIMITS: SelectionLimits = {
-  maxFull: NEWSLETTER_MAX_FULL_STORIES,
-  maxQuickHits: NEWSLETTER_MAX_QUICK_HITS,
+  maxStories: NEWSLETTER_MAX_STORIES,
   maxPerCategory: NEWSLETTER_MAX_PER_CATEGORY,
 };
 
 /**
- * Require a complete classification, then fill full-story slots by traction
- * under a per-category cap. Brief developments, and full ones that lose their
- * slot to the cap, become quick hits so a release-heavy week still mentions
- * what shipped without turning every section into a launch recap.
+ * Require a complete classification, then fill story slots by traction under a
+ * per-category cap, so one kind of news (usually model releases) can't take the
+ * whole issue. Brief developments — little more than a name — are skipped.
  */
 export function selectDevelopments(items: RankedCandidate[], groups: ClassifiedGroup[], limits: SelectionLimits = DEFAULT_LIMITS) {
   const seen = new Set<number>();
@@ -83,30 +76,24 @@ export function selectDevelopments(items: RankedCandidate[], groups: ClassifiedG
   // HN outage leaves every candidate unmeasured. Never sum related coverage.
   const ranked = developments.sort((a, b) => b.score - a.score || a.id - b.id);
   const selected: Development[] = [];
-  const quickHits: Development[] = [];
   const perCategory = new Map<Category, number>();
   const statusById = new Map<number, string>();
   for (const group of ranked) {
-    if (!group.eligible) { statusById.set(group.id, 'excluded'); continue; }
     const used = perCategory.get(group.category) ?? 0;
-    if (group.substance === 'full' && selected.length < limits.maxFull && used < limits.maxPerCategory) {
+    if (!group.eligible) statusById.set(group.id, 'excluded');
+    else if (group.substance === 'brief') statusById.set(group.id, 'brief');
+    else if (selected.length >= limits.maxStories) statusById.set(group.id, 'below-cutoff');
+    else if (used >= limits.maxPerCategory) statusById.set(group.id, 'category-cap');
+    else {
       selected.push(group);
       perCategory.set(group.category, used + 1);
       statusById.set(group.id, 'selected');
-    } else if (quickHits.length < limits.maxQuickHits) {
-      quickHits.push(group);
-      statusById.set(group.id, group.substance === 'brief' ? 'quick-hit' : 'quick-hit-capped');
-    } else {
-      statusById.set(group.id, 'below-cutoff');
     }
   }
-  // A week of nothing but briefs still needs a lead: promote the strongest one.
-  if (!selected.length && quickHits.length) {
-    const lead = quickHits.shift()!;
-    selected.push(lead);
-    statusById.set(lead.id, 'selected');
-    const next = ranked.find(group => statusById.get(group.id) === 'below-cutoff');
-    if (next) { quickHits.push(next); statusById.set(next.id, 'quick-hit'); }
+  // A week with no full story still gets an issue: run the strongest eligible one.
+  if (!selected.length) {
+    const lead = ranked.find(group => group.eligible);
+    if (lead) { selected.push(lead); statusById.set(lead.id, 'selected'); }
   }
   const audit = ranked.map(group => ({
     id: group.id, title: group.primary.title, sourceUrl: group.primary.url,
@@ -115,5 +102,5 @@ export function selectDevelopments(items: RankedCandidate[], groups: ClassifiedG
     category: group.category, substance: group.substance,
     status: statusById.get(group.id)!,
   }));
-  return { selected, quickHits, audit };
+  return { selected, audit };
 }

@@ -13,7 +13,7 @@ const items: RankedCandidate[] = rankCandidates([
 ]);
 const group = (id: number, eligible = true): ClassifiedGroup => ({ candidateIds: [id], primaryCandidateId: id, eligible, reason: eligible ? 'Relevant AI development.' : 'General technology with no AI connection.', category: 'research', substance: 'full' });
 // The original policy tests predate the story mix; run them with the old five-slot budget and no cap.
-const legacy = { maxFull: 5, maxQuickHits: 0, maxPerCategory: 99 };
+const legacy = { maxStories: 5, maxPerCategory: 99 };
 const groups = [group(6), group(5), group(4), group(3), { ...group(2), candidateIds: [2, 7], primaryCandidateId: 7, reason: 'AI-assisted security research led to critical PHP fixes.' }, group(1)];
 
 describe('deterministic digest selection', () => {
@@ -69,28 +69,24 @@ describe('deterministic digest selection', () => {
       { ...group(6), category: 'policy' },
     ];
 
-    it('caps one category and moves the overflow into quick hits', () => {
+    it('caps one category so a lower-traction story of another kind gets the slot', () => {
       const result = selectDevelopments(items, mixed);
       expect(result.selected.map(g => g.primary.title)).toEqual([
-        'DeepInfer', 'How AI helped validate PHP vulnerabilities', 'Kimi', 'Hidden LLM instructions',
+        'DeepInfer', 'How AI helped validate PHP vulnerabilities', 'Kimi', 'Hidden LLM instructions', 'DeepSeek ban',
       ]);
-      expect(result.quickHits.map(g => g.primary.title)).toEqual(['Voxtral', 'DeepSeek ban']);
-      expect(result.audit.find(g => g.title === 'Voxtral')).toMatchObject({ status: 'quick-hit-capped', category: 'release' });
+      expect(result.audit.find(g => g.title === 'Voxtral')).toMatchObject({ status: 'category-cap', category: 'release' });
     });
 
-    it('never gives a brief development a full section', () => {
+    it('skips a brief development even with the most traction', () => {
       const result = selectDevelopments(items, mixed.map(g => g.primaryCandidateId === 1 ? { ...g, substance: 'brief' as const } : g));
       expect(result.selected.map(g => g.primary.title)).not.toContain('DeepInfer');
       expect(result.selected.map(g => g.primary.title)).toContain('Voxtral');
-      expect(result.quickHits[0].primary.title).toBe('DeepInfer');
-      expect(result.audit.find(g => g.title === 'DeepInfer')).toMatchObject({ status: 'quick-hit' });
+      expect(result.audit.find(g => g.title === 'DeepInfer')).toMatchObject({ status: 'brief' });
     });
 
-    it('promotes the strongest brief to lead when nothing else qualifies', () => {
+    it('still runs the strongest story when everything is brief', () => {
       const result = selectDevelopments(items, mixed.map(g => ({ ...g, substance: 'brief' as const })));
       expect(result.selected.map(g => g.primary.title)).toEqual(['DeepInfer']);
-      expect(result.quickHits).toHaveLength(4);
-      expect(result.audit.filter(g => g.status === 'below-cutoff')).toHaveLength(1);
     });
   });
 });
