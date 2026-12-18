@@ -13,8 +13,8 @@ const items = rankCandidates([
   { source: 'Hacker News', title: 'Other model', url: 'https://example.com/other', date: '2026-10-20', snippet: '', hn: [{ id: '2', points: 300, comments: 50 }] },
 ]);
 const classification = [
-  { candidateIds: [2], primaryCandidateId: 2, eligible: true, reason: 'AI model release.' },
-  { candidateIds: [1, 3], primaryCandidateId: 3, eligible: true, reason: 'One AI development with primary announcement and analysis.' },
+  { candidateIds: [2], primaryCandidateId: 2, eligible: true, reason: 'AI model release.', category: 'research' as const, substance: 'full' as const },
+  { candidateIds: [1, 3], primaryCandidateId: 3, eligible: true, reason: 'One AI development with primary announcement and analysis.', category: 'release' as const, substance: 'full' as const },
 ];
 const onlyPrimary = classification.map(g => ({ ...g, eligible: g.primaryCandidateId === 3 }));
 const story = (developmentId: number) => ({
@@ -24,7 +24,7 @@ const story = (developmentId: number) => ({
 const response = (value: unknown) => ({ choices: [{ message: { content: JSON.stringify(value) } }] });
 const issue = (stories = [story(1), story(2)]) => ({ hook: 'A useful week', description: 'Weekly models.', intro: 'This week brought useful models.', stories });
 
-function respond(stories = [story(1), story(2)], groups = classification) {
+function respond(stories = [story(1), story(2)], groups: unknown[] = classification) {
   let phase = 0;
   create.mockImplementation(async () => response(phase++ === 0 ? { groups } : issue(stories)));
 }
@@ -76,7 +76,7 @@ describe('digest generation policy', () => {
       url: `https://example.com/release-${index}`, date: '2026-10-21', snippet: '',
       hn: [{ id: String(index), points: 1000 - index * 100, comments: 0 }],
     })));
-    const groups = [6, 5, 4, 3, 2, 1].map(id => ({ candidateIds: [id], primaryCandidateId: id, eligible: true, reason: 'Relevant AI development.' }));
+    const groups = [6, 5, 4, 3, 2, 1].map(id => ({ candidateIds: [id], primaryCandidateId: id, eligible: true, reason: 'Relevant AI development.', category: (['release', 'security', 'research', 'agents', 'policy', 'infra'] as const)[6 - id], substance: 'full' as const }));
     // Group 5 is PHP. Group 1 is the lower-scoring sixth candidate.
     respond((replacement ? [6, 4, 3, 2, 1] : [2, 3, 4, 5, 6]).map(story), groups);
     if (replacement) {
@@ -110,9 +110,11 @@ describe('digest completion diagnostics', () => {
     create.mockImplementationOnce(withinBudget(issue([story(2)])));
 
     await expect(summarize(items, 20, [])).resolves.toMatchObject({ hook: 'A useful week' });
-    for (const [request] of create.mock.calls) {
-      expect(request).toMatchObject({ max_tokens: 32000, reasoning: { effort: 'high' } });
-    }
+    const requests = create.mock.calls.map(([request]) => request);
+    for (const request of requests) expect(request).toMatchObject({ max_tokens: 32000 });
+    // Classification runs at medium effort; the writer keeps high effort.
+    expect(requests[0]).toMatchObject({ reasoning: { effort: 'medium' } });
+    expect(requests.at(-1)).toMatchObject({ reasoning: { effort: 'high' } });
   });
 
   it('reports token exhaustion without leaking reasoning or silently retrying', async () => {

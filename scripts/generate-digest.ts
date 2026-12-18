@@ -184,13 +184,14 @@ async function complete(
   messages: OpenAI.Chat.ChatCompletionMessageParam[],
   schema: z.ZodType = DigestSchema,
   name = 'digest',
+  effort: 'medium' | 'high' = 'high',
 ): Promise<string> {
   const base = {
     model: DIGEST_MODEL,
     max_tokens: MAX_OUTPUT_TOKENS,
     messages,
-    // Keep DeepSeek's high reasoning effort explicit, with room for final JSON.
-    ...(DIGEST_MODEL.startsWith('deepseek/') ? { reasoning: { effort: 'high' as const } } : {}),
+    // Keep DeepSeek's reasoning effort explicit, with room for final JSON.
+    ...(DIGEST_MODEL.startsWith('deepseek/') ? { reasoning: { effort } } : {}),
   };
 
   try {
@@ -241,14 +242,20 @@ Evaluate every candidate. Group coverage of the SAME concrete development, inclu
 
 An eligible development has a substantive AI connection: model releases, research, tooling, infrastructure, consequential industry/policy changes, or AI security. AI-assisted vulnerability discovery and exploit validation qualify even when an advisory's title names a non-AI product or language such as PHP. Connect generic advisories to supplied AI-specific coverage before judging relevance. AI-tool credential breaches and prompt injection also qualify. General security stories without an evidenced AI connection, marketing, funding noise, and already-covered developments are ineligible. Do not invent the connection.
 
-Do not select a top five, impose a reading budget, or exclude an eligible story for lack of space. Code will select by traction after classification. Order groups by editorial usefulness to break ties when traction is unavailable. Every candidate ID must appear in exactly one group, eligible or not. Every group needs a brief factual reason for its eligibility decision.`,
+Do not select a top five, impose a reading budget, or exclude an eligible story for lack of space. Code will select by traction after classification. Order groups by editorial usefulness to break ties when traction is unavailable. Every candidate ID must appear in exactly one group, eligible or not. Every group needs a brief factual reason for its eligibility decision.
+
+Give every group a "category" describing the development itself, not its source: "release" (a new model or model version), "research" (papers, findings, evaluations, studies), "agents" (agent products, coding tools, computer use, developer tooling), "infra" (chips, data centers, energy, inference and training systems), "policy" (regulation, government, lawsuits, standards), "business" (deals, funding, IPOs, leadership, labor, adoption), "security" (vulnerabilities, breaches, prompt injection, AI-assisted security work), or "culture" (essays, opinion, how people use or talk about AI). Pick the single best fit. Code caps how many stories one category can take, so classify honestly rather than spreading categories.
+
+Give every group a "substance": "full" when the evidence supports a real story — concrete details, numbers, a finding, a change someone can act on or argue about; "brief" when it supports little more than a name, such as a model or announcement with no pricing, benchmarks, capabilities, or other specifics. Code skips brief developments when enough full ones exist.`,
     },
     {
       role: 'user',
-      content: `Classify all ${items.length} candidates from the last ${WINDOW_DAYS} days:\n\n${itemList}\n\nReturn {"groups":[{"candidateIds":[1,2],"primaryCandidateId":1,"eligible":true,"reason":"brief evidence-based eligibility reason"}]}. Use only the supplied numeric candidate IDs. The primary must belong to its group. Account for every candidate exactly once, including excluded stories.${coveredBlock}`,
+      content: `Classify all ${items.length} candidates from the last ${WINDOW_DAYS} days:\n\n${itemList}\n\nReturn {"groups":[{"candidateIds":[1,2],"primaryCandidateId":1,"eligible":true,"reason":"brief evidence-based eligibility reason","category":"release","substance":"full"}]}. Use only the supplied numeric candidate IDs. The primary must belong to its group. Account for every candidate exactly once, including excluded stories.${coveredBlock}`,
     },
   ];
-  const classification = ClassificationSchema.safeParse(JSON.parse(await complete(client, classificationMessages, ClassificationSchema, 'classification')));
+  // Medium effort: at high effort DeepSeek can spend the whole token budget
+  // reasoning over ~100 candidates and return no JSON (finish_reason: length).
+  const classification = ClassificationSchema.safeParse(JSON.parse(await complete(client, classificationMessages, ClassificationSchema, 'classification', 'medium')));
   if (!classification.success) throw new Error(`model output did not match the classification schema: ${classification.error.message}`);
   const { selected, audit } = selectDevelopments(items, classification.data.groups);
   for (const entry of audit) console.log(`Selection audit: ${JSON.stringify(entry)}`);

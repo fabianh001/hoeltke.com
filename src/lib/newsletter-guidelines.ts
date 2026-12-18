@@ -1,6 +1,8 @@
 import MarkdownIt from 'markdown-it';
 
 export const NEWSLETTER_MAX_STORIES = 5;
+// No single category (e.g. a wave of model releases) may take more full slots.
+export const NEWSLETTER_MAX_PER_CATEGORY = 2;
 export const NEWSLETTER_MAX_WORDS = 800;
 export const NEWSLETTER_WORDS_PER_MINUTE = 200;
 

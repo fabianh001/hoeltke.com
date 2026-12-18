@@ -11,12 +11,14 @@ const items: RankedCandidate[] = rankCandidates([
   { source: 'HN', title: 'DeepSeek ban', url: 'https://example.com/ban', date: '2026-10-19', snippet: '', hn: [{ id: '6', points: 578, comments: 543 }] },
   { source: 'PHP Foundation', title: 'How AI helped validate PHP vulnerabilities', url: 'https://example.com/php-primary', date: '2026-10-21', snippet: 'AI-assisted vulnerability research.' },
 ]);
-const group = (id: number, eligible = true): ClassifiedGroup => ({ candidateIds: [id], primaryCandidateId: id, eligible, reason: eligible ? 'Relevant AI development.' : 'General technology with no AI connection.' });
+const group = (id: number, eligible = true): ClassifiedGroup => ({ candidateIds: [id], primaryCandidateId: id, eligible, reason: eligible ? 'Relevant AI development.' : 'General technology with no AI connection.', category: 'research', substance: 'full' });
+// The original policy tests predate the story mix; run them with the old five-slot budget and no cap.
+const legacy = { maxStories: 5, maxPerCategory: 99 };
 const groups = [group(6), group(5), group(4), group(3), { ...group(2), candidateIds: [2, 7], primaryCandidateId: 7, reason: 'AI-assisted security research led to critical PHP fixes.' }, group(1)];
 
 describe('deterministic digest selection', () => {
   it('selects PHP ahead of a lower-traction story despite the classifier group order', () => {
-    const result = selectDevelopments(items, groups);
+    const result = selectDevelopments(items, groups, legacy);
     expect(result.selected.map(g => g.primary.title)).toEqual([
       'DeepInfer', 'How AI helped validate PHP vulnerabilities', 'Kimi', 'Voxtral', 'Hidden LLM instructions',
     ]);
@@ -26,7 +28,7 @@ describe('deterministic digest selection', () => {
   });
 
   it('logs every group and retains the classifier exclusion reason', () => {
-    const result = selectDevelopments(items, groups.map(g => g.primaryCandidateId === 1 ? { ...g, eligible: false, reason: 'Already covered without a new development.' } : g));
+    const result = selectDevelopments(items, groups.map(g => g.primaryCandidateId === 1 ? { ...g, eligible: false, reason: 'Already covered without a new development.' } : g), legacy);
     expect(result.selected.map(g => g.primary.title)).not.toContain('DeepInfer');
     expect(result.selected).toHaveLength(5);
     expect(result.audit).toHaveLength(6);
@@ -35,13 +37,13 @@ describe('deterministic digest selection', () => {
 
   it('retains editorial group order when all traction is unavailable', () => {
     const unmeasured = items.map(item => ({ ...item, hn: [], tractionScore: 0 }));
-    expect(selectDevelopments(unmeasured, groups).selected.map(g => g.primary.title)).toEqual([
+    expect(selectDevelopments(unmeasured, groups, legacy).selected.map(g => g.primary.title)).toEqual([
       'DeepSeek ban', 'Hidden LLM instructions', 'Voxtral', 'Kimi', 'How AI helped validate PHP vulnerabilities',
     ]);
   });
 
   it('allows fewer than five eligible developments without filling with excluded stories', () => {
-    const result = selectDevelopments(items, groups.map(g => ({ ...g, eligible: g.primaryCandidateId === 7 })));
+    const result = selectDevelopments(items, groups.map(g => ({ ...g, eligible: g.primaryCandidateId === 7 })), legacy);
     expect(result.selected.map(g => g.primary.title)).toEqual(['How AI helped validate PHP vulnerabilities']);
   });
 
@@ -53,6 +55,38 @@ describe('deterministic digest selection', () => {
     { name: 'empty group', groups: [...groups, { ...group(1), candidateIds: [] }], error: /empty group/ },
     { name: 'empty reason', groups: groups.map(g => ({ ...g, reason: ' ' })), error: /reason/ },
   ])('rejects $name before writing an incomplete or misranked issue', ({ groups, error }) => {
-    expect(() => selectDevelopments(items, groups)).toThrow(error);
+    expect(() => selectDevelopments(items, groups, legacy)).toThrow(error);
+  });
+
+  describe('story mix', () => {
+    // Traction order: DeepInfer, PHP, Kimi, Voxtral, Hidden instructions, DeepSeek ban.
+    const mixed: ClassifiedGroup[] = [
+      { ...group(1), category: 'release' },
+      { ...group(2), candidateIds: [2, 7], primaryCandidateId: 7, category: 'security' },
+      { ...group(3), category: 'release' },
+      { ...group(4), category: 'release' },
+      { ...group(5), category: 'security' },
+      { ...group(6), category: 'policy' },
+    ];
+
+    it('caps one category so a lower-traction story of another kind gets the slot', () => {
+      const result = selectDevelopments(items, mixed);
+      expect(result.selected.map(g => g.primary.title)).toEqual([
+        'DeepInfer', 'How AI helped validate PHP vulnerabilities', 'Kimi', 'Hidden LLM instructions', 'DeepSeek ban',
+      ]);
+      expect(result.audit.find(g => g.title === 'Voxtral')).toMatchObject({ status: 'category-cap', category: 'release' });
+    });
+
+    it('skips a brief development even with the most traction', () => {
+      const result = selectDevelopments(items, mixed.map(g => g.primaryCandidateId === 1 ? { ...g, substance: 'brief' as const } : g));
+      expect(result.selected.map(g => g.primary.title)).not.toContain('DeepInfer');
+      expect(result.selected.map(g => g.primary.title)).toContain('Voxtral');
+      expect(result.audit.find(g => g.title === 'DeepInfer')).toMatchObject({ status: 'brief' });
+    });
+
+    it('still runs the strongest story when everything is brief', () => {
+      const result = selectDevelopments(items, mixed.map(g => ({ ...g, substance: 'brief' as const })));
+      expect(result.selected.map(g => g.primary.title)).toEqual(['DeepInfer']);
+    });
   });
 });
