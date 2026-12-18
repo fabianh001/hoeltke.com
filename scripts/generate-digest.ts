@@ -184,13 +184,14 @@ async function complete(
   messages: OpenAI.Chat.ChatCompletionMessageParam[],
   schema: z.ZodType = DigestSchema,
   name = 'digest',
+  effort: 'medium' | 'high' = 'high',
 ): Promise<string> {
   const base = {
     model: DIGEST_MODEL,
     max_tokens: MAX_OUTPUT_TOKENS,
     messages,
-    // Keep DeepSeek's high reasoning effort explicit, with room for final JSON.
-    ...(DIGEST_MODEL.startsWith('deepseek/') ? { reasoning: { effort: 'high' as const } } : {}),
+    // Keep DeepSeek's reasoning effort explicit, with room for final JSON.
+    ...(DIGEST_MODEL.startsWith('deepseek/') ? { reasoning: { effort } } : {}),
   };
 
   try {
@@ -252,7 +253,9 @@ Give every group a "substance": "full" when the evidence supports a real story â
       content: `Classify all ${items.length} candidates from the last ${WINDOW_DAYS} days:\n\n${itemList}\n\nReturn {"groups":[{"candidateIds":[1,2],"primaryCandidateId":1,"eligible":true,"reason":"brief evidence-based eligibility reason","category":"release","substance":"full"}]}. Use only the supplied numeric candidate IDs. The primary must belong to its group. Account for every candidate exactly once, including excluded stories.${coveredBlock}`,
     },
   ];
-  const classification = ClassificationSchema.safeParse(JSON.parse(await complete(client, classificationMessages, ClassificationSchema, 'classification')));
+  // Medium effort: at high effort DeepSeek can spend the whole token budget
+  // reasoning over ~100 candidates and return no JSON (finish_reason: length).
+  const classification = ClassificationSchema.safeParse(JSON.parse(await complete(client, classificationMessages, ClassificationSchema, 'classification', 'medium')));
   if (!classification.success) throw new Error(`model output did not match the classification schema: ${classification.error.message}`);
   const { selected, audit } = selectDevelopments(items, classification.data.groups);
   for (const entry of audit) console.log(`Selection audit: ${JSON.stringify(entry)}`);

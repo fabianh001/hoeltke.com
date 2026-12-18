@@ -110,9 +110,11 @@ describe('digest completion diagnostics', () => {
     create.mockImplementationOnce(withinBudget(issue([story(2)])));
 
     await expect(summarize(items, 20, [])).resolves.toMatchObject({ hook: 'A useful week' });
-    for (const [request] of create.mock.calls) {
-      expect(request).toMatchObject({ max_tokens: 32000, reasoning: { effort: 'high' } });
-    }
+    const requests = create.mock.calls.map(([request]) => request);
+    for (const request of requests) expect(request).toMatchObject({ max_tokens: 32000 });
+    // Classification runs at medium effort; the writer keeps high effort.
+    expect(requests[0]).toMatchObject({ reasoning: { effort: 'medium' } });
+    expect(requests.at(-1)).toMatchObject({ reasoning: { effort: 'high' } });
   });
 
   it('reports token exhaustion without leaking reasoning or silently retrying', async () => {
