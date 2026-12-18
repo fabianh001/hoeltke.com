@@ -13,8 +13,8 @@ const items = rankCandidates([
   { source: 'Hacker News', title: 'Other model', url: 'https://example.com/other', date: '2026-10-20', snippet: '', hn: [{ id: '2', points: 300, comments: 50 }] },
 ]);
 const classification = [
-  { candidateIds: [2], primaryCandidateId: 2, eligible: true, reason: 'AI model release.' },
-  { candidateIds: [1, 3], primaryCandidateId: 3, eligible: true, reason: 'One AI development with primary announcement and analysis.' },
+  { candidateIds: [2], primaryCandidateId: 2, eligible: true, reason: 'AI model release.', category: 'research' as const, substance: 'full' as const },
+  { candidateIds: [1, 3], primaryCandidateId: 3, eligible: true, reason: 'One AI development with primary announcement and analysis.', category: 'release' as const, substance: 'full' as const },
 ];
 const onlyPrimary = classification.map(g => ({ ...g, eligible: g.primaryCandidateId === 3 }));
 const story = (developmentId: number) => ({
@@ -22,11 +22,11 @@ const story = (developmentId: number) => ({
   whyItMatters: 'You can evaluate it.', tag: 'models',
 });
 const response = (value: unknown) => ({ choices: [{ message: { content: JSON.stringify(value) } }] });
-const issue = (stories = [story(1), story(2)]) => ({ hook: 'A useful week', description: 'Weekly models.', intro: 'This week brought useful models.', stories });
+const issue = (stories = [story(1), story(2)], quickHits: { developmentId: number; text: string }[] = []) => ({ hook: 'A useful week', description: 'Weekly models.', intro: 'This week brought useful models.', stories, quickHits });
 
-function respond(stories = [story(1), story(2)], groups = classification) {
+function respond(stories = [story(1), story(2)], groups: unknown[] = classification, quickHits: { developmentId: number; text: string }[] = []) {
   let phase = 0;
-  create.mockImplementation(async () => response(phase++ === 0 ? { groups } : issue(stories)));
+  create.mockImplementation(async () => response(phase++ === 0 ? { groups } : issue(stories, quickHits)));
 }
 
 describe('digest generation policy', () => {
@@ -76,21 +76,25 @@ describe('digest generation policy', () => {
       url: `https://example.com/release-${index}`, date: '2026-10-21', snippet: '',
       hn: [{ id: String(index), points: 1000 - index * 100, comments: 0 }],
     })));
-    const groups = [6, 5, 4, 3, 2, 1].map(id => ({ candidateIds: [id], primaryCandidateId: id, eligible: true, reason: 'Relevant AI development.' }));
-    // Group 5 is PHP. Group 1 is the lower-scoring sixth candidate.
-    respond((replacement ? [6, 4, 3, 2, 1] : [2, 3, 4, 5, 6]).map(story), groups);
+    const categories = ['release', 'security', 'research', 'agents', 'policy', 'infra'] as const;
+    const groups = [6, 5, 4, 3, 2, 1].map(id => ({ candidateIds: [id], primaryCandidateId: id, eligible: true, reason: 'Relevant AI development.', category: categories[6 - id], substance: 'full' as const }));
+    // Development 5 is PHP. By traction, developments 6, 5, 4, 3 fill the four full slots;
+    // 2 and 1 (the lowest, release-5) become quick hits rather than full stories.
+    const hits = [2, 1].map(developmentId => ({ developmentId, text: '**A release**: shipped.' }));
+    respond((replacement ? [6, 5, 4, 1] : [6, 5, 4, 3]).map(story), groups, hits);
     if (replacement) {
       await expect(summarize(pool, 20, [])).rejects.toThrow(/unselected development 1/);
     } else {
       const digest = await summarize(pool, 20, []);
-      expect(digest.stories.map(s => s.sourceUrl)).toEqual(pool.slice(0, 5).map(item => item.url));
+      expect(digest.stories.map(s => s.sourceUrl)).toEqual(pool.slice(0, 4).map(item => item.url));
       expect(digest.stories[1].sourceTitle).toBe('AI-assisted PHP security fixes');
+      expect(digest.quickHits?.map(h => h.sourceUrl)).toEqual([pool[4].url, pool[5].url]);
     }
     const classifierInput = create.mock.calls[0][0].messages[1].content;
     const writerInput = create.mock.calls[1][0].messages[1].content;
     expect(classifierInput).toContain('https://example.com/release-5');
     expect(writerInput).toContain('AI-assisted PHP security fixes');
-    expect(writerInput).not.toContain('https://example.com/release-5');
+    expect(writerInput).toContain('Development 1 (quick hit; release)');
   });
 });
 

@@ -37,12 +37,26 @@ export function parseDigestMarkdown(markdownContent: string): ParsedDigest {
 
   const stories: ParsedStory[] = [];
 
+  const trailingLink = /\s*\(\[([^\]]+)\]\(([^)]+)\)\)\s*$/;
+
   for (const sec of storySections) {
     const lines = sec.trim().split('\n');
     const headlineLine = lines[0] || '';
     const headline = headlineLine.replace(/^##\s+/, '').trim();
 
     const rest = lines.slice(1).join('\n').trim();
+
+    // "Quick hits" is a bullet list of one-liners, each with its own citation.
+    // Read it aloud as plain sentences without the link titles.
+    if (/^quick hits$/i.test(headline)) {
+      const hits = rest
+        .split('\n')
+        .filter((line) => /^\s*[-*]\s+/.test(line))
+        .map((line) => line.replace(/^\s*[-*]\s+/, '').replace(trailingLink, '').trim());
+      stories.push({ headline, summary: hits.join(' '), whyItMatters: '', sourceTitle: '', sourceUrl: '' });
+      continue;
+    }
+
     const whyItMattersMatch = rest.match(/\*\*Why it matters:\*\*\s*([\s\S]+)$/i);
 
     let summary = '';
@@ -64,7 +78,15 @@ export function parseDigestMarkdown(markdownContent: string): ParsedDigest {
         whyItMatters = rawWhy;
       }
     } else {
-      summary = rest;
+      // Stories without a "Why it matters" paragraph end the summary with the citation.
+      const linkMatch = rest.match(trailingLink);
+      if (linkMatch) {
+        sourceTitle = linkMatch[1];
+        sourceUrl = linkMatch[2];
+        summary = rest.replace(trailingLink, '').trim();
+      } else {
+        summary = rest;
+      }
     }
 
     stories.push({
@@ -135,8 +157,8 @@ export async function generateSpokenScriptWithAi(
         `Story ${i + 1}:
 - Headline: ${s.headline}
 - Summary: ${s.summary}
-- Why it matters: ${s.whyItMatters}
-- Source: ${s.sourceTitle || 'curated source'}`,
+- Why it matters: ${s.whyItMatters || '(woven into the summary)'}
+- Source: ${s.sourceTitle || (/^quick hits$/i.test(s.headline) ? 'several sources' : 'curated source')}`,
     )
     .join('\n\n');
 
