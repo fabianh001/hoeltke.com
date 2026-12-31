@@ -18,7 +18,7 @@ export function buildConfirmEmail(): { subject: string; html: string } {
   <p class="brand"><a href="https://hoeltke.com"><img src="https://hoeltke.com/logo-email.png" width="24" height="24" alt="">hoeltke.com</a></p>
   <p class="lead">confirm your address and you're on the list.</p>
   <a class="btn" href="{{confirm_url}}">confirm subscription →</a>
-  <p class="note">link expires in 48 h. didn't request this? just ignore it.</p>`;
+  <p class="note">link expires in 48h. didn't request this? just ignore it.</p>`;
 
   return {
     subject: 'confirm your subscription',
