@@ -40,3 +40,30 @@ test('a blocked script rejects, a retry loads it again and cleans up the widget'
   expect(document.body.children).toHaveLength(0);
   vi.unstubAllGlobals();
 });
+
+test('a passing hiccup is retried, repeated or configuration errors give up', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.resetModules();
+  const { getTurnstileToken } = await import('./turnstile');
+  // The loaded API is cached, so route every run through one delegating object.
+  let current: string[] = [];
+  const api = {
+    remove: vi.fn(),
+    render: (_: HTMLElement, o: Record<string, (v: string) => void>) => {
+      queueMicrotask(() => current.forEach((s) => (s === 'ok' ? o.callback('token') : o['error-callback'](s))));
+      return 'id';
+    },
+  };
+  vi.stubGlobal('turnstile', api);
+  const attempt = (script: string[]) => {
+    current = script;
+    const token = getTurnstileToken('key');
+    document.querySelector<HTMLScriptElement>('script')?.onload?.(new Event('load'));
+    return token;
+  };
+  expect(await attempt(['300010', 'ok'])).toBe('token');
+  await expect(attempt(['300010', '300010', '300010'])).rejects.toThrow();
+  await expect(attempt(['110200'])).rejects.toThrow();
+  vi.unstubAllGlobals();
+  warn.mockRestore();
+});
