@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { TerminalSubscribe } from './TerminalSubscribe';
 
@@ -8,12 +8,12 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 
-test('shows confirmation and POSTs to /api/subscribe on a valid email', () => {
+test('shows confirmation and POSTs to /api/subscribe on a valid email', async () => {
   render(<TerminalSubscribe />);
   const input = screen.getByPlaceholderText('you@example.com') as HTMLInputElement;
   fireEvent.change(input, { target: { value: 'fabian@hoeltke.com' } });
   fireEvent.submit(input.closest('form')!);
-  expect(screen.getByText(/check your inbox/i)).toBeTruthy();
+  expect(await screen.findByText(/check your inbox/i)).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledWith(
     '/api/subscribe',
     expect.objectContaining({ method: 'POST' })
@@ -31,13 +31,13 @@ test('rejects an invalid email, keeps the input, no request', () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
-test('calls onDone after completion so focus can return to the terminal', () => {
+test('calls onDone after completion so focus can return to the terminal', async () => {
   const onDone = vi.fn();
   render(<TerminalSubscribe onDone={onDone} />);
   const input = screen.getByPlaceholderText('you@example.com') as HTMLInputElement;
   fireEvent.change(input, { target: { value: 'fabian@hoeltke.com' } });
   fireEvent.submit(input.closest('form')!);
-  expect(onDone).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
 });
 
 test('does not call onDone when the email is invalid', () => {
@@ -56,4 +56,15 @@ test('an empty submit is a no-op (no error shown, no request)', () => {
   expect(screen.queryByText(/that doesn't look like an email/i)).toBeNull();
   expect(screen.queryByText(/check your inbox/i)).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test('a refused request shows an error instead of claiming success', async () => {
+  fetchMock.mockResolvedValueOnce({ ok: false });
+  render(<TerminalSubscribe />);
+  const input = screen.getByPlaceholderText('you@example.com') as HTMLInputElement;
+  fireEvent.change(input, { target: { value: 'fabian@hoeltke.com' } });
+  fireEvent.submit(input.closest('form')!);
+  expect(await screen.findByText(/couldn't subscribe/i)).toBeTruthy();
+  expect(screen.queryByText(/check your inbox/i)).toBeNull();
+  expect(input.value).toBe('fabian@hoeltke.com');
 });

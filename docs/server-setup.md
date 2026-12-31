@@ -220,6 +220,8 @@ RESEND_API_KEY=re_xxxxxxxx
 RESEND_SEGMENT_ID=00000000-0000-0000-0000-000000000000
 SUBSCRIBE_HMAC_SECRET=<openssl rand -hex 32>
 PORT=8787
+# optional: most confirmation emails sent per rolling 24 h (default 40)
+SUBSCRIBE_DAILY_CAP=40
 EOF
 sudo chmod 600 /etc/subscribe.env
 ```
@@ -269,6 +271,23 @@ Let the CI deploy user restart it (visudo):
 deploy ALL=(root) NOPASSWD: /usr/bin/systemctl restart subscribe
 ```
 
+### Bot check (Cloudflare Turnstile)
+
+Without it, bots can use the sign-up form to send confirmation emails to
+strangers. The site works without these keys; the check is simply off. Turn it
+on in this order, so visitors are never refused in between:
+
+1. In the Cloudflare dashboard, create a Turnstile widget for your domain in
+   *Managed* mode. It is free and the domain does not need to use Cloudflare.
+2. Put the site key in `PUBLIC_TURNSTILE_SITE_KEY` in
+   `.github/workflows/deploy.yml` (it is public by design) and push to `main`.
+   Once deployed, the forms send a token.
+3. Add `TURNSTILE_SECRET_KEY=<secret key>` to `/etc/subscribe.env` and run
+   `sudo systemctl restart subscribe`. The server now refuses sign-ups without
+   a valid token, including those from browsers without JavaScript.
+
+To turn it off, remove the server key first.
+
 ### Caddy
 
 Add inside the site block of the Caddyfile (Caddy orders `reverse_proxy`
@@ -287,7 +306,7 @@ curl -s https://hoeltke.com/api/healthz   # → ok
 
 1. Push to `main` → deploy also rsyncs `server/` and restarts the service.
 2. Subscribe yourself on the site → confirmation email arrives (dark) →
-   confirm → you land on `/subscribed` → contact appears in the Resend segment.
+   press the confirm button on the page it opens → you land on `/subscribed` → contact appears in the Resend segment.
 3. `npm run send-newsletter -- --draft` locally → review the broadcast in the
    Resend dashboard, test-send it to yourself. Check Gmail (light + app dark
    mode — iOS dark fully inverts, verify it stays readable) and Apple Mail

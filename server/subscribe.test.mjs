@@ -111,13 +111,39 @@ test('form-encoded no-JS subscribe redirects to the pending page', async () => {
   expect(headers.get('location')).toBe('https://hoeltke.com/subscribed?s=pending');
 });
 
+const confirm = (token) => [
+  '/api/confirm',
+  {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token }).toString(),
+  },
+];
+
+const subscribe = (body, ip = '9.9.9.9') => [
+  '/api/subscribe',
+  {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+    body: JSON.stringify(body),
+  },
+];
+
+test('opening the confirm link shows a button and subscribes nobody', async () => {
+  const sent = vi.fn();
+  const token = makeToken('"<b>"@b.co', SECRET);
+  const { status, body } = await request(createHandler(ENV, sent, TEMPLATE), `/api/confirm?token=${token}`);
+  expect(status).toBe(200);
+  expect(body).toContain('method="post"');
+  expect(body).toContain(token);
+  expect(body).not.toContain('<b>'); // address is escaped
+  expect(sent).not.toHaveBeenCalled();
+});
+
 test('confirm adds the contact to the segment and redirects', async () => {
   const sent = vi.fn().mockResolvedValue({ ok: true, status: 201 });
   const token = makeToken('a@b.co', SECRET);
-  const { status, headers } = await request(
-    createHandler(ENV, sent, TEMPLATE),
-    `/api/confirm?token=${token}`
-  );
+  const { status, headers } = await request(createHandler(ENV, sent, TEMPLATE), ...confirm(token));
   expect(status).toBe(303);
   expect(headers.get('location')).toBe('https://hoeltke.com/subscribed');
   const [url, opts] = sent.mock.calls[0];
@@ -132,7 +158,7 @@ test('confirm adds the contact to the segment and redirects', async () => {
 test('confirm treats 409 already-exists as success', async () => {
   const sent = vi.fn().mockResolvedValue({ ok: false, status: 409, text: async () => 'exists' });
   const token = makeToken('a@b.co', SECRET);
-  const { status, headers } = await request(createHandler(ENV, sent, TEMPLATE), `/api/confirm?token=${token}`);
+  const { status, headers } = await request(createHandler(ENV, sent, TEMPLATE), ...confirm(token));
   expect(status).toBe(303);
   expect(headers.get('location')).toBe('https://hoeltke.com/subscribed');
 });
@@ -202,4 +228,48 @@ test('honeypot hits still count toward the rate limit', async () => {
   server.close();
   expect(last.status).toBe(429);
   expect(sent).not.toHaveBeenCalled();
+});
+
+test('one address gets at most two confirmation emails a day', async () => {
+  const sent = vi.fn().mockResolvedValue({ ok: true });
+  const handler = createHandler(ENV, sent, TEMPLATE);
+  for (const email of ['a@b.co', 'A@b.co', 'a@B.co']) {
+    expect((await request(handler, ...subscribe({ email }))).status).toBe(200);
+  }
+  expect(sent).toHaveBeenCalledTimes(2);
+});
+
+test('the daily cap holds across IPs, also for parallel requests, and ignores failed sends', async () => {
+  const sent = vi.fn().mockResolvedValue({ ok: true });
+  sent.mockResolvedValueOnce({ ok: false, status: 500, text: async () => '' });
+  const handler = createHandler({ ...ENV, SUBSCRIBE_DAILY_CAP: '3' }, sent, TEMPLATE);
+  expect((await request(handler, ...subscribe({ email: 'x@b.co' }))).status).toBe(500);
+  const results = await Promise.all(
+    [1, 2, 3, 4, 5].map((i) => request(handler, ...subscribe({ email: `u${i}@b.co` }, `10.0.0.${i}`)))
+  );
+  expect(results.map((r) => r.status).sort()).toEqual([200, 200, 200, 503, 503]);
+  expect(sent).toHaveBeenCalledTimes(4);
+});
+
+test('with Turnstile on, only a verified token leads to an email', async () => {
+  const env = { ...ENV, TURNSTILE_SECRET_KEY: 'ts' };
+  const sent = vi.fn(async (url, opts) =>
+    url.includes('siteverify')
+      ? { ok: true, json: async () => ({ success: JSON.parse(opts.body).response === 'good' }) }
+      : { ok: true }
+  );
+  const handler = createHandler(env, sent, TEMPLATE);
+  const emails = () => sent.mock.calls.filter(([url]) => url.endsWith('/emails')).length;
+  expect((await request(handler, ...subscribe({ email: 'a@b.co' }))).status).toBe(403);
+  expect((await request(handler, ...subscribe({ email: 'a@b.co', turnstileToken: 'bad' }))).status).toBe(403);
+  expect(emails()).toBe(0);
+  expect((await request(handler, ...subscribe({ email: 'a@b.co', turnstileToken: 'good' }))).status).toBe(200);
+  expect(emails()).toBe(1);
+});
+
+test('an unreachable Turnstile refuses the sign-up', async () => {
+  const sent = vi.fn().mockRejectedValue(new Error('offline'));
+  const handler = createHandler({ ...ENV, TURNSTILE_SECRET_KEY: 'ts' }, sent, TEMPLATE);
+  expect((await request(handler, ...subscribe({ email: 'a@b.co', turnstileToken: 't' }))).status).toBe(403);
+  expect(sent).toHaveBeenCalledTimes(1);
 });
