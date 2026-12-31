@@ -8,6 +8,18 @@ test('is a no-op without a site key', async () => {
   expect(document.querySelector('script')).toBeNull();
 });
 
+test('a stalled script load times out and can be retried', async () => {
+  vi.useFakeTimers();
+  try {
+    const stalled = expect(getTurnstileToken('key')).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await stalled;
+    expect(document.querySelector('script')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test('a blocked script rejects, a retry loads it again and cleans up the widget', async () => {
   const first = getTurnstileToken('key');
   document.querySelector('script')!.onerror!(new Event('error'));

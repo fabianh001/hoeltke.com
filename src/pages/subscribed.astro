@@ -31,23 +31,15 @@ import SubscribeForm from '../components/SubscribeForm.astro';
       </div>
     </div>
 
-    <div data-when="failed" hidden>
-      <p class="font-mono text-sm text-red">$ not subscribed</p>
-      <h1 class="mt-3 font-mono text-3xl font-bold tracking-tight">that didn't work</h1>
-      <p class="mt-3 max-w-xl text-muted">
-        we couldn't send a confirmation email. please try again later, with JavaScript enabled.
-      </p>
-    </div>
-
     <p class="mt-10 font-mono text-sm">
       <a href="/" class="text-accent hover:underline">← back to hoeltke.com</a>
     </p>
   </section>
 
   <script>
-    // static page, four states — pick one from ?s=
+    // static page, three states — pick one from ?s=
     const s = new URLSearchParams(location.search).get('s');
-    const state = s === 'pending' || s === 'expired' || s === 'failed' ? s : 'confirmed';
+    const state = s === 'pending' || s === 'expired' ? s : 'confirmed';
     document.querySelectorAll<HTMLElement>('[data-when]').forEach((el) => {
       el.hidden = el.dataset.when !== state;
     });

@@ -10,6 +10,7 @@ interface Turnstile {
 type TurnstileWindow = Window & { turnstile?: Turnstile };
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const LOAD_TIMEOUT_MS = 15_000;
 /** Long enough for a visitor to answer the occasional interactive check. */
 const TIMEOUT_MS = 60_000;
 
@@ -19,13 +20,16 @@ function load(): Promise<Turnstile> {
   loading ??= new Promise<Turnstile>((resolve, reject) => {
     const script = document.createElement('script');
     const fail = () => {
+      clearTimeout(timer);
       loading = null; // let the next submit try again
       script.remove();
       reject(new Error('Turnstile failed to load'));
     };
+    const timer = setTimeout(fail, LOAD_TIMEOUT_MS); // a stalled request fires no event
     script.src = SCRIPT;
     script.async = true;
     script.onload = () => {
+      clearTimeout(timer);
       const api = (window as TurnstileWindow).turnstile;
       if (api) resolve(api);
       else fail();

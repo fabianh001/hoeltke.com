@@ -55,14 +55,14 @@ export function verifyToken(token, secret, now = Date.now()) {
 const escapeHtml = (s) =>
   s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Opening the link must not subscribe: mail scanners open links on their own. */
-const confirmPage = (email, token) => `<!doctype html>
+/** Small standalone page, for answers that must work without JavaScript. */
+const page = (title, content) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>confirm your subscription · hoeltke.com</title>
+<title>${title} · hoeltke.com</title>
 <style>
 :root { color-scheme: light dark; }
 body { max-width: 36rem; margin: 0 auto; padding: 4rem 1.25rem; font: 16px/1.6 system-ui, sans-serif; }
@@ -72,15 +72,36 @@ button { min-height: 44px; padding: 0 1.25rem; border: 0; border-radius: 6px; ba
 </style>
 </head>
 <body>
-<h1>confirm your subscription</h1>
-<p>AI Weekly will be sent to <strong>${escapeHtml(email)}</strong> every Friday.</p>
+<h1>${title}</h1>
+${content}
+</body>
+</html>`;
+
+const PAGE_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+  'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${SITE}; frame-ancestors 'none'`,
+};
+
+/** Opening the link must not subscribe: mail scanners open links on their own. */
+const confirmPage = (email, token) =>
+  page(
+    'confirm your subscription',
+    `<p>AI Weekly will be sent to <strong>${escapeHtml(email)}</strong> every Friday.</p>
 <form method="post" action="/api/confirm">
 <input type="hidden" name="token" value="${escapeHtml(token)}">
 <button type="submit">confirm subscription</button>
 </form>
-<p>didn't request this? just close this page.</p>
-</body>
-</html>`;
+<p>didn't request this? just close this page.</p>`
+  );
+
+const failedPage = () =>
+  page(
+    "that didn't work",
+    `<p>we couldn't send a confirmation email. please try again later, with JavaScript enabled.</p>
+<p><a href="/">back to hoeltke.com</a></p>`
+  );
 
 export function createHandler(env, fetchImpl = fetch, template = null) {
   const confirmTemplate =
@@ -161,13 +182,17 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
 
     if (req.method === 'POST' && url.pathname === '/api/subscribe') {
       const isJson = String(req.headers['content-type'] ?? '').includes('application/json');
-      // JSON callers get a JSON status; no-JS form posts get a redirect.
-      const done = (status, state = 'pending') => {
+      // JSON callers get a JSON status; no-JS form posts get a redirect,
+      // or a page saying it failed.
+      const done = (status) => {
         if (isJson) {
           res.writeHead(status, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ ok: status < 400 }));
+        } else if (status >= 400) {
+          res.writeHead(status, PAGE_HEADERS);
+          res.end(failedPage());
         } else {
-          res.writeHead(303, { location: `${SITE}/subscribed?s=${state}` });
+          res.writeHead(303, { location: `${SITE}/subscribed?s=pending` });
           res.end();
         }
       };
@@ -200,7 +225,7 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
         return res.end(JSON.stringify({ ok: false }));
       }
 
-      if (!(await isHuman(body.turnstileToken, ip))) return done(403, 'failed');
+      if (!(await isHuman(body.turnstileToken, ip))) return done(403);
 
       const now = Date.now();
       const address = email.toLowerCase();
@@ -209,7 +234,7 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
       if (sends.filter((s) => s.email === address).length >= MAX_PER_ADDRESS) return done(200);
       if (sends.length >= dailyCap) {
         console.warn(`daily cap of ${dailyCap} confirmation emails reached`);
-        return done(503, 'failed');
+        return done(503);
       }
       // Reserve the slot before awaiting so parallel requests can't overshoot.
       const slot = { email: address, at: now };
@@ -246,13 +271,7 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
         return res.end();
       }
       if (req.method === 'GET') {
-        res.writeHead(200, {
-          'content-type': 'text/html; charset=utf-8',
-          'cache-control': 'no-store',
-          'referrer-policy': 'no-referrer',
-          'content-security-policy':
-            `default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${SITE}; frame-ancestors 'none'`,
-        });
+        res.writeHead(200, PAGE_HEADERS);
         return res.end(confirmPage(email, token));
       }
       const r = await fetchImpl(`${RESEND}/contacts`, {

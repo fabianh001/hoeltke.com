@@ -273,3 +273,14 @@ test('an unreachable Turnstile refuses the sign-up', async () => {
   expect((await request(handler, ...subscribe({ email: 'a@b.co', turnstileToken: 't' }))).status).toBe(403);
   expect(sent).toHaveBeenCalledTimes(1);
 });
+
+test('a refused no-JS sign-up gets a failure page, not a success redirect', async () => {
+  const handler = createHandler({ ...ENV, TURNSTILE_SECRET_KEY: 'ts' }, vi.fn(), TEMPLATE);
+  const { status, body } = await request(handler, '/api/subscribe', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'email=a%40b.co',
+  });
+  expect(status).toBe(403);
+  expect(body).toContain("that didn't work");
+});
