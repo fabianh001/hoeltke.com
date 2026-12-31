@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { isValidEmail } from '../lib/email';
-import { requestSubscription } from '../lib/subscribe-request';
+import { requestSubscription, subscribeErrorMessage } from '../lib/subscribe-request';
 
 interface Props {
   /** Called once the flow completes, so the terminal can return focus to its input. */
@@ -12,7 +12,7 @@ export function TerminalSubscribe({ onDone }: Props) {
   const [value, setValue] = useState('');
   const [done, setDone] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<'invalid' | 'failed' | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   // When the inline input unmounts on completion, hand focus back to the caller
   // (the terminal's main input). Fires once — `done` never flips back.
@@ -31,7 +31,7 @@ export function TerminalSubscribe({ onDone }: Props) {
     // the freshly-focused field. Only validate once something's been typed.
     if (pending || !value.trim()) return;
     if (!isValidEmail(value)) {
-      setError('invalid');
+      setError("that doesn't look like an email — try again.");
       return;
     }
     setPending(true);
@@ -39,8 +39,8 @@ export function TerminalSubscribe({ onDone }: Props) {
     try {
       await requestSubscription({ email: value.trim() });
       setDone(true);
-    } catch {
-      setError('failed');
+    } catch (reason) {
+      setError(subscribeErrorMessage(reason));
     } finally {
       setPending(false);
     }
@@ -67,13 +67,7 @@ export function TerminalSubscribe({ onDone }: Props) {
         />
       </form>
       {pending && <span className="text-muted">sending…</span>}
-      {error && (
-        <span className="text-red">
-          {error === 'invalid'
-            ? "that doesn't look like an email — try again."
-            : "couldn't subscribe — please try again later."}
-        </span>
-      )}
+      {error && <span className="text-red">{error}</span>}
     </span>
   );
 }

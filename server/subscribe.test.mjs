@@ -284,3 +284,20 @@ test('a refused no-JS sign-up gets a failure page, not a success redirect', asyn
   expect(status).toBe(403);
   expect(body).toContain("that didn't work");
 });
+
+test('retrying while rate limited does not extend the wait', async () => {
+  const handler = createHandler(ENV, vi.fn().mockResolvedValue({ ok: true }), TEMPLATE);
+  const clock = vi.spyOn(Date, 'now');
+  const start = 1_800_000_000_000;
+  const at = async (minutes) => {
+    clock.mockReturnValue(start + minutes * 60_000);
+    return (await request(handler, ...subscribe({ email: `m${minutes}@b.co` }))).status;
+  };
+  try {
+    for (let i = 0; i < 5; i++) expect(await at(i / 100)).toBe(200);
+    for (const minute of [1, 5, 6, 7, 8, 9]) expect(await at(minute)).toBe(429);
+    expect(await at(10.1)).toBe(200);
+  } finally {
+    clock.mockRestore();
+  }
+});

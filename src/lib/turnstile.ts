@@ -13,6 +13,8 @@ const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=exp
 const LOAD_TIMEOUT_MS = 15_000;
 /** Long enough for a visitor to answer the occasional interactive check. */
 const TIMEOUT_MS = 60_000;
+/** Turnstile retries by itself, so only give up when it keeps failing. */
+const MAX_ERRORS = 3;
 
 let loading: Promise<Turnstile> | null = null;
 
@@ -56,14 +58,22 @@ export async function getTurnstileToken(
   try {
     return await new Promise<string>((resolve, reject) => {
       const fail = () => reject(new Error('Turnstile check failed'));
+      let errors = 0;
       timer = setTimeout(fail, TIMEOUT_MS);
       id = api.render(box, {
         sitekey: siteKey,
         action: 'subscribe',
         appearance: 'interaction-only',
         callback: resolve,
-        'error-callback': fail,
-        'timeout-callback': fail,
+        // No timeout-callback: Turnstile then resets the box for another try.
+        'error-callback': (code: unknown) => {
+          console.warn('Turnstile error', code);
+          errors += 1;
+          // 110xxx is a wrong site key or domain, which no retry can fix
+          if (errors >= MAX_ERRORS || String(code).startsWith('110')) fail();
+          return true; // logged here, so Turnstile need not
+        },
+        'unsupported-callback': fail,
       });
     });
   } finally {

@@ -112,7 +112,9 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
 
   const limited = (ip, now = Date.now()) => {
     const fresh = (hits.get(ip) ?? []).filter((t) => t > now - RATE.windowMs);
-    fresh.push(now);
+    // Refused attempts don't count, or every retry would restart the wait.
+    const over = fresh.length >= RATE.max;
+    if (!over) fresh.push(now);
     hits.set(ip, fresh);
     if (hits.size > MAX_HITS_ENTRIES) {
       // unbounded growth guard: evict IPs with no timestamps left inside the window
@@ -120,7 +122,7 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
         if (!timestamps.some((t) => t > now - RATE.windowMs)) hits.delete(key);
       }
     }
-    return fresh.length > RATE.max;
+    return over;
   };
 
   const dailyCap = Number(env.SUBSCRIBE_DAILY_CAP || DEFAULT_DAILY_CAP);
@@ -128,7 +130,10 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
 
   const isHuman = async (token, ip) => {
     if (!env.TURNSTILE_SECRET_KEY) return true;
-    if (typeof token !== 'string' || !token) return false;
+    if (typeof token !== 'string' || !token) {
+      console.warn('turnstile token missing'); // a bot, no JavaScript, or a page from before the check
+      return false;
+    }
     try {
       const r = await fetchImpl(SITEVERIFY, {
         method: 'POST',
@@ -216,6 +221,7 @@ export function createHandler(env, fetchImpl = fetch, template = null) {
       const email = String(body.email ?? '').trim();
       // rate limit runs before the honeypot check so honeypot floods still accumulate
       if (limited(ip)) {
+        console.warn('rate limit reached for one IP');
         res.writeHead(429);
         return res.end();
       }
