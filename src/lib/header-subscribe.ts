@@ -1,3 +1,5 @@
+import { requestSubscription } from './subscribe-request';
+
 /** Enhance the native header form without adding a second action button. */
 export function initHeaderSubscribe(root: HTMLElement): () => void {
   const form = root.querySelector<HTMLFormElement>('form')!;
@@ -73,13 +75,10 @@ export function initHeaderSubscribe(root: HTMLElement): () => void {
     form.setAttribute('aria-busy', 'true');
     const data = new FormData(form);
     try {
-      const response = await fetch(form.action, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: data.get('email'), website: data.get('website') }),
-        signal: listeners.signal,
-      });
-      if (!response.ok) throw new Error('Subscribe request failed');
+      await requestSubscription(
+        { email: String(data.get('email')), website: String(data.get('website') ?? '') },
+        listeners.signal
+      );
       const hadFocus = root.contains(doc.activeElement);
       confirmed = true;
       root.setAttribute('data-confirmed', '');

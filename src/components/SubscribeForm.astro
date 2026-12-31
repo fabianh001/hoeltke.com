@@ -28,7 +28,7 @@ const { variant = 'card' } = Astro.props;
     <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden" />
     <button
       type="submit"
-      class="rounded-md bg-green px-4 py-2 font-mono text-sm font-semibold text-bg hover:opacity-90"
+      class="rounded-md bg-green px-4 py-2 font-mono text-sm font-semibold text-bg hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
     >
       Subscribe →
     </button>
@@ -37,25 +37,40 @@ const { variant = 'card' } = Astro.props;
   <p class="subscribe-done hidden mt-3 font-mono text-sm text-green" role="status">
     ✓ check your inbox to confirm.
   </p>
+  <p class="subscribe-error hidden mt-3 font-mono text-sm text-red" role="alert">
+    couldn't subscribe. please try again later.
+  </p>
 </div>
 
 <script>
+  import { requestSubscription } from '../lib/subscribe-request';
+
   // Progressive enhancement, runs once globally (Astro dedupes module scripts).
   // No-JS: the form posts to our endpoint, which 303s to /subscribed?s=pending.
-  // With JS: fire-and-forget fetch, optimistic confirmation — the double-opt-in
-  // email is the real validation either way.
+  // With JS: confirm only once the server accepted, so a refused bot check or a
+  // reached sending cap is never reported as success.
   document.querySelectorAll<HTMLFormElement>('form[data-subscribe]').forEach((form) => {
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const button = form.querySelector<HTMLButtonElement>('button')!;
+      if (button.disabled) return;
+      button.disabled = true;
       const data = new FormData(form);
-      fetch(form.action, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: data.get('email'), website: data.get('website') }),
-      }).catch(() => {});
       const wrap = form.closest('[data-subscribe-wrap]');
-      wrap?.querySelector('.subscribe-form')?.classList.add('hidden');
-      wrap?.querySelector('.subscribe-done')?.classList.remove('hidden');
+      const error = wrap?.querySelector('.subscribe-error');
+      error?.classList.add('hidden');
+      try {
+        await requestSubscription({
+          email: String(data.get('email')),
+          website: String(data.get('website') ?? ''),
+        });
+        form.classList.add('hidden');
+        wrap?.querySelector('.subscribe-done')?.classList.remove('hidden');
+      } catch {
+        error?.classList.remove('hidden');
+      } finally {
+        button.disabled = false;
+      }
     });
   });
 </script>

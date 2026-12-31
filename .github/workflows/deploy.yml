@@ -27,6 +27,9 @@ jobs:
 
       - run: npm ci
       - run: npm run build
+        env:
+          # public by design, every visitor's browser sees it; the secret key is on the server
+          PUBLIC_TURNSTILE_SITE_KEY: '0x4AAAAAAHLRyXJUNDcyiQhh'
 
       - name: Build confirmation-email template
         run: npm run build:confirm-email

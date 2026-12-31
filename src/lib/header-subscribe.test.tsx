@@ -81,7 +81,7 @@ test('a pending request prevents duplicates and a successful response announces 
   open(); submit(); fireEvent.submit(form);
   expect(button.disabled).toBe(true);
   expect(form.getAttribute('aria-busy')).toBe('true');
-  expect(send).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
   expect(JSON.parse(send.mock.calls[0][1].body)).toEqual({email:'fabian@example.com',website:''});
   resolve({ok:true});
   await waitFor(() => expect(root.querySelector('[role=status]')!.textContent).toContain('Check your inbox'));
