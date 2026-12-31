@@ -67,3 +67,13 @@ test('a passing hiccup is retried, repeated or configuration errors give up', as
   vi.unstubAllGlobals();
   warn.mockRestore();
 });
+
+test('a blocked bot check names the ad blocker as a possible cause', async () => {
+  vi.stubEnv('PUBLIC_TURNSTILE_SITE_KEY', 'key');
+  vi.resetModules();
+  const fresh = await import('./subscribe-request');
+  const request = fresh.requestSubscription({ email: 'a@b.co' }).catch(fresh.subscribeErrorMessage);
+  document.querySelector<HTMLScriptElement>('script')!.onerror!(new Event('error'));
+  expect(await request).toMatch(/ad blocker/);
+  vi.unstubAllEnvs();
+});

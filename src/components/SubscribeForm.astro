@@ -37,13 +37,11 @@ const { variant = 'card' } = Astro.props;
   <p class="subscribe-done hidden mt-3 font-mono text-sm text-green" role="status">
     ✓ check your inbox to confirm.
   </p>
-  <p class="subscribe-error hidden mt-3 font-mono text-sm text-red" role="alert">
-    couldn't subscribe. please try again later.
-  </p>
+  <p class="subscribe-error hidden mt-3 font-mono text-sm text-red" role="alert"></p>
 </div>
 
 <script>
-  import { requestSubscription } from '../lib/subscribe-request';
+  import { requestSubscription, subscribeErrorMessage } from '../lib/subscribe-request';
 
   // Progressive enhancement, runs once globally (Astro dedupes module scripts).
   // No-JS: the form posts to our endpoint, which 303s to /subscribed?s=pending.
@@ -66,7 +64,8 @@ const { variant = 'card' } = Astro.props;
         });
         form.classList.add('hidden');
         wrap?.querySelector('.subscribe-done')?.classList.remove('hidden');
-      } catch {
+      } catch (reason) {
+        if (error) error.textContent = subscribeErrorMessage(reason);
         error?.classList.remove('hidden');
       } finally {
         button.disabled = false;

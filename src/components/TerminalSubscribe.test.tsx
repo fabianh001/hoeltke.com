@@ -59,12 +59,12 @@ test('an empty submit is a no-op (no error shown, no request)', () => {
 });
 
 test('a refused request shows an error instead of claiming success', async () => {
-  fetchMock.mockResolvedValueOnce({ ok: false });
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 429 });
   render(<TerminalSubscribe />);
   const input = screen.getByPlaceholderText('you@example.com') as HTMLInputElement;
   fireEvent.change(input, { target: { value: 'fabian@hoeltke.com' } });
   fireEvent.submit(input.closest('form')!);
-  expect(await screen.findByText(/couldn't subscribe/i)).toBeTruthy();
+  expect(await screen.findByText(/too many attempts/i)).toBeTruthy();
   expect(screen.queryByText(/check your inbox/i)).toBeNull();
   expect(input.value).toBe('fabian@hoeltke.com');
 });

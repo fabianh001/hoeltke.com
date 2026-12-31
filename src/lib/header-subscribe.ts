@@ -1,4 +1,4 @@
-import { requestSubscription } from './subscribe-request';
+import { requestSubscription, subscribeErrorMessage } from './subscribe-request';
 
 /** Enhance the native header form without adding a second action button. */
 export function initHeaderSubscribe(root: HTMLElement): () => void {
@@ -89,9 +89,9 @@ export function initHeaderSubscribe(root: HTMLElement): () => void {
       button.textContent = 'Done';
       button.disabled = false;
       if (hadFocus) button.focus({ preventScroll: true });
-    } catch {
+    } catch (reason) {
       if (listeners.signal.aborted) return;
-      error.textContent = 'Couldn’t subscribe. Please try again.';
+      error.textContent = subscribeErrorMessage(reason);
       error.hidden = false;
       button.textContent = 'Sign up';
       email.focus({ preventScroll: true });
